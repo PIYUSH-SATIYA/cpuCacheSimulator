@@ -1,0 +1,5 @@
+-xc++
+-std=c++23
+-Iheader-files
+-Wall
+-Wextra
