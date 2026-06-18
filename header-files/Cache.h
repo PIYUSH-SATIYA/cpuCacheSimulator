@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath> // for float_t
 #include <cstdint>
+#include <memory>
 
 const uint8_t MEMORY_ADDRESS_SIZE = 32; // 32 bits system
 const uint8_t CACHE_LINE_SIZE = 64;     // 64 BYTES not bits in a cache line
@@ -39,11 +40,14 @@ Set63  | CL | CL | CL | CL |
 
 */
 
-// data structures
+// structures for data part
 struct CacheLine {
   uint32_t tag = 0;
   std::array<uint8_t, CACHE_LINE_SIZE> data;
   bool valid = false;
+
+  // lru metadata
+  uint8_t age = 0;
 };
 
 struct AddressParts {
@@ -61,8 +65,8 @@ struct AddressParts {
 
 // for measurement of various cache operations like hit-miss rates etc.
 struct CacheStatistics {
-  uint32_t cacheAccesses; // number of times the cache was accessed
-  uint32_t cacheHits;     // number of cache hits
+  uint32_t cacheHits = 0;
+  uint32_t cacheAccesses = 0;
 
   float_t GetHitRate() {
     return (static_cast<float_t>(cacheHits) / cacheAccesses);
@@ -75,22 +79,13 @@ public:
   ~CacheSet();
 
   CacheLine *Find(uint32_t tag); // finds the set based on the tag
-  CacheLine *Replace(uint32_t tag,
-                     uint8_t *sourceData); // replaces and write new cache line.
-
-private:
+  CacheLine *Replace(uint32_t tag, uint8_t *sourceData, ReplacementAlgorithm* algo); // replaces and write new cache line.
   std::array<CacheLine, CACHE_WAYS> lines;
-  RandomReplacement
-      replacement; // this doesn't need to be in cache set class necessarily as
-                   // we are using random replacement currently which doesn't
-                   // store any info. about cache set. however if in future we
-                   // switches to use something like lru which do concern about
-                   // cache set we will have to put it here.
 };
 
 class Cache {
 public:
-  void Initialize(MainMemory *memory);
+  void Initialize(MainMemory *memory, Policy policy = Policy::LRU);
   uint32_t Read(uint32_t address);
   void Write(uint32_t address, uint32_t data);
 
@@ -99,6 +94,9 @@ public:
   // updating the cache access counter += 1
 
 private:
+  void IncrementAges(uint8_t setIndex, bool isRead);
+
+  std::unique_ptr<ReplacementAlgorithm> replacementPolicy;
   std::array<CacheSet, CACHE_SETS> sets; // cache is array of cache sets
   MainMemory
       *mainMemory; // pointer to main memory acting as a link between the two.

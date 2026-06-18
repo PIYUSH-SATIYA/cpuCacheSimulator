@@ -9,14 +9,10 @@
 #include "Cache.h"
 #include "MainMemory.h"
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 #include <format>
 #include <iostream>
-#include <iterator>
-#include <string>
 
-MemorySystem::MemorySystem() { cache.Initialize(&mainMemory); }
+MemorySystem::MemorySystem(Policy policy) { cache.Initialize(&mainMemory, policy); }
 
 MemorySystem::~MemorySystem() {};
 
@@ -35,94 +31,55 @@ CacheStatistics MemorySystem::GetCacheStatistics() const {
 void MemorySystem::ResetStatistics() { cache.ResetStatistics(); }
 
 int main() {
-  MemorySystem memory;
+  std::cout << "=========================================\n";
+  std::cout << "      CACHE SIMULATOR DEMONSTRATION      \n";
+  std::cout << "=========================================\n\n";
 
-  // Tests for cache statistics
+  std::cout << "Select Replacement Policy:\n";
+  std::cout << "1. LRU\n";
+  std::cout << "2. Random\n";
+  std::cout << "Choice: ";
+  
+  int choice;
+  std::cin >> choice;
+  
+  Policy policy = (choice == 2) ? Policy::RANDOM : Policy::LRU;
+  std::cout << "\n>>> Using " << ((policy == Policy::RANDOM) ? "Random" : "LRU") << " replacement policy.\n\n";
 
-  // 1. random write (initially fill memory)
+  MemorySystem memory(policy);
 
-  for (uint32_t writeCommand = 0; writeCommand < 128; writeCommand++) {
-    memory.Write(rand() % 0x4000, rand() % 0xFFFFFFFF);
-  }
+  std::cout << "--- SCENARIO 1: Basic Read/Write & Cache Hits ---\n";
+  std::cout << "1. Reading from 0x20 (causes a Cache Miss & Memory Fetch):\n";
+  memory.Read(0x20);
 
-  // 2. sequential read cycles
+  std::cout << "\n2. Writing to 0x20 (causes a Write-Through & Cache Hit):\n";
+  memory.Write(0x20, 0xDEADBEEF);
 
-  for (uint8_t cycle = 0; cycle < 4; cycle++) {
-    memory.ResetStatistics();
+  std::cout << "\n3. Reading from 0x20 again (causes a Cache Hit):\n";
+  uint32_t val = memory.Read(0x20);
+  std::cout << std::format("   Returned Value: 0x{:X}\n", val);
+  
+  std::cout << "\n--- SCENARIO 2: Eviction Behavior ---\n";
+  std::cout << "Filling up Set 0 (which has 4 ways) with 4 distinct memory blocks:\n";
+  memory.Read(0x1000); // Tag 0x1, Set 0
+  memory.Read(0x2000); // Tag 0x2, Set 0
+  memory.Read(0x3000); // Tag 0x3, Set 0
+  memory.Read(0x4000); // Tag 0x4, Set 0
 
-    for (uint32_t readCommand = 0; readCommand < 128; readCommand++) {
-      memory.Read(readCommand * 4);
-    }
+  std::cout << "\nSet 0 is now full. Let's read Tag 0x1 (address 0x1000) again.\n";
+  std::cout << "This results in a cache hit, making it the MOST recently used.\n";
+  memory.Read(0x1000); 
 
-    std::cout << std::format("cache hit rate: {}% (sequential read {})",
-                             memory.GetCacheStatistics().GetHitRate() * 100,
-                             cycle)
-              << std::endl;
-  }
+  std::cout << "\nNow reading a 5th block (0x5000) mapping to Set 0. This forces an eviction!\n";
+  std::cout << "-> If LRU: It MUST evict Tag 0x2 (Way 1) because Tag 0x1 was just used.\n";
+  std::cout << "-> If Random: It could evict any of the 4 ways.\n";
+  memory.Read(0x5000); 
 
-  // 3. random read cycles
-
-  for (uint8_t cycle = 0; cycle < 4; cycle++) {
-    memory.ResetStatistics();
-
-    for (uint32_t readCommand = 0; readCommand < 128; readCommand++) {
-      memory.Read(0x1000 + rand() % 0x2000);
-    }
-
-    std::cout << std::format("cache hit rate: {}% (sequentiacrl read {})",
-                             memory.GetCacheStatistics().GetHitRate() * 100,
-                             cycle)
-              << std::endl;
-  }
-
-  // // randomizing really
-  //
-  // // std::srand(time(nullptr));
-  //
-  // // print a slice of the main memory
-  // memory.PrintMainMemory();
-  //
-  // // expected read from memory at addr 0x00 (64 bytes)
-  // uint32_t data1 = memory.Read(0x20);
-  // std::cout << std::format("value 0x {:x}", data1) << std::endl;
-  //
-  // // expected: read from cache address 0x20 the value 0x00
-  // data1 = memory.Read(0x20);
-  // std::cout << std::format("value: 0x{:x}", data1);
-  //
-  // // any wrting in memory will also be updated in cache as it is write
-  // through
-  // // cache
-  // memory.Write(0x20, 0x6139);
-  //
-  // // now reading that same cache will be done from caceh
-  // uint32_t data2 = memory.Read(0x20);
-  // std::cout << std::format("value 0x{:x}", data2) << std::endl;
-  //
-  // // now wrting at few different addresses and checking which one is
-  // remaining memory.Write(0x10, 0x12345678); memory.Write(0x10, 0x77777777);
-  // memory.Write(0x10, 0x23423433);
-  //
-  // uint32_t data3 = memory.Read(0x10);
-  // std::cout << std::format("value: 0x{:x}", data3) << std::endl;
-  //
-  // std::cout << std::endl;
-  // std::cout << std::endl;
-  // std::cout << std::endl;
-  //
-  // // cache trashing
-  // for (uint8_t i = 0; i < 4; i++) {
-  //   memory.Read(0x0040);
-  //   memory.Read(0x1040);
-  //   memory.Read(0x2040);
-  //   memory.Read(0x3040);
-  //   memory.Read(0x4040);
-  // }
-
-  std::cout << "printing main memory again after changes" << std::endl;
-  memory.PrintMainMemory();
-
-  // system("PAUSE");
+  std::cout << "\n--- SCENARIO 3: Cache Statistics ---\n";
+  CacheStatistics stats = memory.GetCacheStatistics();
+  std::cout << std::format("Total Accesses: {}\n", stats.cacheAccesses);
+  std::cout << std::format("Total Hits: {}\n", stats.cacheHits);
+  std::cout << std::format("Hit Rate: {:.2f}%\n", stats.GetHitRate() * 100.0f);
 
   return 0;
 }

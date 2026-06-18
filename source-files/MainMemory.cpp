@@ -8,6 +8,7 @@
 #include <string>
 
 MainMemory::MainMemory() {
+
   // allocate memory region on heap
   memory = std::make_unique<std::array<uint8_t, MAIN_MEMORY_SIZE>>();
 
@@ -19,6 +20,7 @@ MainMemory::~MainMemory() {}
 
 void MainMemory::Read(uint32_t startAddress, uint8_t size,
                       uint8_t *destination) {
+
   // print a nice message
   std::string message =
       std::format("reading from main memory (addresss: 0x{:x})", startAddress);

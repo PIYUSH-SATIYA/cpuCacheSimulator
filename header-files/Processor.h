@@ -7,7 +7,7 @@
 class MemorySystem {
 
 public:
-  MemorySystem();
+  MemorySystem(Policy policy = Policy::LRU);
   ~MemorySystem();
 
   uint32_t Read(uint32_t address);

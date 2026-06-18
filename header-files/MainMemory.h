@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <memory>
 
-const uint32_t MAIN_MEMORY_SIZE = 4 * 1024 * 1024; // MAIN MEMORY
+const uint32_t MAIN_MEMORY_SIZE = 4 * 1024 * 1024; // MAIN MEMORY in BYTES
 
 class MainMemory {
 public:

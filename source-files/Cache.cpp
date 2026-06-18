@@ -4,20 +4,18 @@
 #include <format>
 #include <iostream>
 
-CacheSet::CacheSet() {
-  // set no of ways in replacement algo
-  replacement.SetWays(CACHE_WAYS);
-};
+CacheSet::CacheSet() {}
 
-CacheSet::~CacheSet() {
-
-};
+CacheSet::~CacheSet() {}
 
 CacheLine *CacheSet::Find(uint32_t tag) {
+
   // find method needs to find CacheLine based on given tag
 
   for (uint8_t way = 0; way < CACHE_WAYS; way++) {
+
     if (lines[way].valid && lines[way].tag == tag) {
+
       return &lines[way];
     }
   }
@@ -26,9 +24,10 @@ CacheLine *CacheSet::Find(uint32_t tag) {
   return nullptr;
 }
 
-CacheLine *CacheSet::Replace(uint32_t tag, uint8_t *sourceData) {
+CacheLine *CacheSet::Replace(uint32_t tag, uint8_t *sourceData, ReplacementAlgorithm* algo) {
 
   for (uint8_t way = 0; way < CACHE_WAYS; way++) {
+
     if (!lines[way].valid) {
 
       lines[way].valid = true;
@@ -40,7 +39,17 @@ CacheLine *CacheSet::Replace(uint32_t tag, uint8_t *sourceData) {
     }
   }
 
-  uint8_t victim = replacement.GetVictim();
+  // uint8_t victim = replacement.GetVictim();
+  //
+  // polymorphic replacement algo
+  std::array<uint8_t, CACHE_WAYS> ages;
+  for (uint8_t i = 0; i < CACHE_WAYS; i++) {
+    ages[i] = lines[i].age;
+  }
+  uint8_t victim = algo->GetVictim(ages.data(), CACHE_WAYS);
+
+  std::cout << std::format("[EVICTION] Evicting way {} (old tag: 0x{:x}, age: {}) to make room for new tag 0x{:x}\n",
+                           victim, lines[victim].tag, lines[victim].age, tag);
 
   lines[victim].valid = true;
   lines[victim].tag = tag;
@@ -81,9 +90,17 @@ CacheLine *CacheSet::Replace(uint32_t tag, uint8_t *sourceData) {
 //   return &lines[victim];
 // }
 
-void Cache::Initialize(MainMemory *memory) { mainMemory = memory; }
+void Cache::Initialize(MainMemory *memory, Policy policy) { 
+  mainMemory = memory; 
+  if (policy == Policy::LRU) {
+    replacementPolicy = std::make_unique<LRUReplacement>();
+  } else {
+    replacementPolicy = std::make_unique<RandomReplacement>();
+  }
+}
 
 uint32_t Cache::Read(uint32_t address) {
+
   AddressParts addressParts(address);
 
   // fidn the req. cache line
@@ -91,6 +108,9 @@ uint32_t Cache::Read(uint32_t address) {
 
   // updating the cache access counter += 1
   statistics.cacheAccesses += 1;
+
+  // Use helper method to increment ages and log (DRY principle)
+  IncrementAges(addressParts.setIndex, true);
 
   if (line) { // cache hit
 
@@ -103,6 +123,9 @@ uint32_t Cache::Read(uint32_t address) {
 
     // update the hit counter only when the cache is hit
     statistics.cacheHits += 1;
+
+    // reset the age of found line;
+    line->age = 0;
 
     // reinterpret the memory as 32 bit integer
     return *reinterpret_cast<uint32_t *>(&line->data[addressParts.byteOffset]);
@@ -121,7 +144,8 @@ uint32_t Cache::Read(uint32_t address) {
 
     //  replace cache line from set
     CacheLine *newLine =
-        sets[addressParts.setIndex].Replace(addressParts.tag, buffer.data());
+        sets[addressParts.setIndex].Replace(addressParts.tag, buffer.data(), replacementPolicy.get());
+    newLine->age = 0;
 
     //  reinterpret the mem as 32 bit integer
     return *reinterpret_cast<uint32_t *>(
@@ -138,6 +162,9 @@ void Cache::Write(uint32_t address, uint32_t data) {
   // updating the cache access counter += 1
   statistics.cacheAccesses += 1;
 
+  // Use helper method to increment ages and log (DRY principle)
+  IncrementAges(addressParts.setIndex, false);
+
   if (line) { // cache hit
 
     // print a nice message
@@ -150,6 +177,9 @@ void Cache::Write(uint32_t address, uint32_t data) {
     // update the hit counter only when the cache is hit
     statistics.cacheHits += 1;
 
+    // reset lru age;
+    line->age = 0;
+
     // reinterpret the cache memory as a 32 bit integer and writes the data
     *reinterpret_cast<uint32_t *>(&line->data[addressParts.byteOffset]) = data;
   }
@@ -158,14 +188,25 @@ void Cache::Write(uint32_t address, uint32_t data) {
                     reinterpret_cast<uint8_t *>(&data));
 }
 
-CacheStatistics Cache::Getstatistis() const {
-  return statistics;
-}
+CacheStatistics Cache::Getstatistis() const { return statistics; }
 
-void Cache::ResetStatistics(){
-  
+void Cache::ResetStatistics() {
+
   // reset all caceh statistics
   statistics.cacheAccesses = 0;
   statistics.cacheHits = 0;
+}
 
+void Cache::IncrementAges(uint8_t setIndex, bool isRead) {
+  for (int i = 0; i < CACHE_WAYS; i++) {
+    sets[setIndex].lines[i].age += 1;
+  }
+
+  std::cout << std::format("[DEBUG] {} Tick - Set {} Ages: W0:{} W1:{} W2:{} W3:{}\n", 
+                           isRead ? "Read" : "Write",
+                           setIndex, 
+                           sets[setIndex].lines[0].age,
+                           sets[setIndex].lines[1].age,
+                           sets[setIndex].lines[2].age,
+                           sets[setIndex].lines[3].age);
 }
